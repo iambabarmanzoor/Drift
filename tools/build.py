@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Drift launcher packager. Copyright (c) 2026 Babar Manzoor. All rights reserved.
+# Drift Player packager. Copyright (c) 2026 Babar Manzoor. All rights reserved.
 """
-Drift launcher packager. Builds the APK without Gradle/aapt:
+Drift Player packager. Builds the APK without Gradle/aapt:
   - encodes AndroidManifest.xml to Android binary XML
   - writes a minimal resources.arsc (just the launcher icon)
   - draws the icon PNG
@@ -10,7 +10,7 @@ Usage: build.py <classes.dex> <out-unsigned.apk>
 """
 import struct, sys, io, zipfile, math
 
-PKG = "com.drift.launcher"
+PKG = "com.drift.player"
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
 # android:attr ids (from android.R$attr, API 23)
@@ -20,7 +20,7 @@ ATTR = {
     "screenOrientation": 0x0101001e, "configChanges": 0x0101001f, "stateNotNeeded": 0x01010016,
     "clearTaskOnLaunch": 0x01010015, "minSdkVersion": 0x0101020c, "versionCode": 0x0101021b,
     "versionName": 0x0101021c, "targetSdkVersion": 0x01010270, "allowBackup": 0x01010280,
-    "hardwareAccelerated": 0x010102d3, "required": 0x0101028e, "authorities": 0x01010018, "grantUriPermissions": 0x0101001b, "excludeFromRecents": 0x01010017,
+    "hardwareAccelerated": 0x010102d3, "windowSoftInputMode": 0x0101022b, "enabled": 0x0101000e, "required": 0x0101028e, "authorities": 0x01010018, "grantUriPermissions": 0x0101001b, "excludeFromRecents": 0x01010017,
 }
 T_REF, T_STR, T_DEC, T_HEX, T_BOOL = 0x01, 0x03, 0x10, 0x11, 0x12
 ICON_ID = 0x7F010000
@@ -32,55 +32,54 @@ def A(name, typ, val):  # android-namespaced attribute
 def P(name, typ, val):  # attribute without namespace
     return (None, name, typ, val)
 
-MANIFEST = ("manifest", [P("package", T_STR, PKG), A("versionCode", T_DEC, 23), A("versionName", T_STR, "1.1.2-beta.2")], [
+MANIFEST = ("manifest", [P("package", T_STR, PKG), A("versionCode", T_DEC, 33), A("versionName", T_STR, "2.0.0-beta.4")], [
     ("uses-sdk", [A("minSdkVersion", T_DEC, 23), A("targetSdkVersion", T_DEC, 25)], []),
-    ("uses-permission", [A("name", T_STR, "android.permission.BLUETOOTH")], []),
-    ("uses-permission", [A("name", T_STR, "android.permission.ACCESS_NETWORK_STATE")], []),
-    ("uses-permission", [A("name", T_STR, "android.permission.ACCESS_FINE_LOCATION")], []),
-    ("uses-permission", [A("name", T_STR, "android.permission.ACCESS_COARSE_LOCATION")], []),
     ("uses-permission", [A("name", T_STR, "android.permission.READ_EXTERNAL_STORAGE")], []),
     ("uses-permission", [A("name", T_STR, "android.permission.INTERNET")], []),
+    ("uses-permission", [A("name", T_STR, "android.permission.ACCESS_NETWORK_STATE")], []),
     ("uses-permission", [A("name", T_STR, "android.permission.WAKE_LOCK")], []),
-    ("uses-permission", [A("name", T_STR, "android.permission.EXPAND_STATUS_BAR")], []),
-    ("uses-permission", [A("name", T_STR, "android.permission.KILL_BACKGROUND_PROCESSES")], []),
-    ("uses-feature", [A("name", T_STR, "android.hardware.location.gps"), A("required", T_BOOL, False)], []),
+    ("uses-permission", [A("name", T_STR, "android.permission.RECEIVE_BOOT_COMPLETED")], []),
+    ("uses-permission", [A("name", T_STR, "android.permission.FOREGROUND_SERVICE")], []),
     ("application", [
-        A("theme", T_REF, THEME_MATERIAL_NOACTIONBAR), A("label", T_STR, "Drift"), A("icon", T_REF, ICON_ID),
+        A("theme", T_REF, THEME_MATERIAL_NOACTIONBAR), A("label", T_STR, "Drift Player"), A("icon", T_REF, ICON_ID),
         A("allowBackup", T_BOOL, False), A("hardwareAccelerated", T_BOOL, True)], [
         ("activity", [
-            A("label", T_STR, "Drift"), A("name", T_STR, PKG + ".Launcher"), A("exported", T_BOOL, True),
+            A("label", T_STR, "Drift Player"), A("name", T_STR, PKG + ".MainActivity"), A("exported", T_BOOL, True),
             A("launchMode", T_DEC, 2), A("screenOrientation", T_DEC, 0), A("configChanges", T_HEX, 0x40001FF8),
-            A("stateNotNeeded", T_BOOL, True), A("clearTaskOnLaunch", T_BOOL, True)], [
+            A("windowSoftInputMode", T_HEX, 0x30)], [
             ("intent-filter", [], [
                 ("action", [A("name", T_STR, "android.intent.action.MAIN")], []),
-                ("category", [A("name", T_STR, "android.intent.category.HOME")], []),
-                ("category", [A("name", T_STR, "android.intent.category.DEFAULT")], []),
                 ("category", [A("name", T_STR, "android.intent.category.LAUNCHER")], []),
             ]),
-        ]),
-        ("service", [
-            A("label", T_STR, "Drift music info"), A("name", T_STR, PKG + ".MediaWatcher"),
-            A("permission", T_STR, "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"),
-            A("exported", T_BOOL, True)], [
             ("intent-filter", [], [
-                ("action", [A("name", T_STR, "android.service.notification.NotificationListenerService")], []),
+                ("action", [A("name", T_STR, "android.intent.action.MAIN")], []),
+                ("category", [A("name", T_STR, "android.intent.category.APP_MUSIC")], []),
+                ("category", [A("name", T_STR, "android.intent.category.DEFAULT")], []),
             ]),
         ]),
         ("activity", [
-            A("label", T_STR, "Drift Music"), A("name", T_STR, PKG + ".MusicActivity"), A("exported", T_BOOL, True),
-            A("theme", T_REF, 0x0103000F), A("excludeFromRecents", T_BOOL, True)], []),
-        ("service", [A("name", T_STR, PKG + ".MusicService"), A("exported", T_BOOL, False)], []),
+            A("label", T_STR, "Drift Player"), A("name", T_STR, PKG + ".VideoActivity"), A("exported", T_BOOL, False),
+            A("theme", T_REF, 0x0103022F), A("screenOrientation", T_DEC, 0), A("configChanges", T_HEX, 0x40001FF8)], []),
+        ("service", [A("name", T_STR, PKG + ".PlayerService"), A("exported", T_BOOL, True)], [
+            ("intent-filter", [], [
+                ("action", [A("name", T_STR, "android.media.browse.MediaBrowserService")], []),
+            ]),
+        ]),
+        ("receiver", [A("name", T_STR, PKG + ".MediaButtonReceiver"), A("exported", T_BOOL, True)], [
+            ("intent-filter", [], [
+                ("action", [A("name", T_STR, "android.intent.action.MEDIA_BUTTON")], []),
+            ]),
+        ]),
+        ("receiver", [A("name", T_STR, PKG + ".BootReceiver"), A("exported", T_BOOL, True)], [
+            ("intent-filter", [], [
+                ("action", [A("name", T_STR, "android.intent.action.BOOT_COMPLETED")], []),
+                ("action", [A("name", T_STR, "android.intent.action.ACTION_SHUTDOWN")], []),
+                ("action", [A("name", T_STR, "android.intent.action.MY_PACKAGE_REPLACED")], []),
+            ]),
+        ]),
         ("provider", [
             A("name", T_STR, PKG + ".ApkProvider"), A("authorities", T_STR, PKG + ".update"),
             A("exported", T_BOOL, False), A("grantUriPermissions", T_BOOL, True)], []),
-        ("service", [
-            A("label", T_STR, "Drift recent apps button"), A("name", T_STR, PKG + ".RecentsService"),
-            A("permission", T_STR, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
-            A("exported", T_BOOL, True)], [
-            ("intent-filter", [], [
-                ("action", [A("name", T_STR, "android.accessibilityservice.AccessibilityService")], []),
-            ]),
-        ]),
     ]),
 ])
 

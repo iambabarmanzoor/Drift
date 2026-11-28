@@ -5,6 +5,6 @@ build/
 *.apk
 .DS_Store
 
-# Beta builds are shipped from the repo (beta/Drift.apk)
-!beta/Drift.apk
+# Beta builds are shipped from the repo (beta/DriftPlayer.apk)
+!beta/DriftPlayer.apk
 __pycache__/

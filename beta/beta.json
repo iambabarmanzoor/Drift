@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "1.1.2-beta.2",
-  "apk": "https://raw.githubusercontent.com/iambabarmanzoor/Drift/main/beta/Drift.apk",
-  "sha256": "d212ee438d507870167c1dbf12b69a10016c1b7882fe97bfa52fd63450abda26",
-  "notes": "Test build: playing Bluetooth from Drift now takes the car's audio for Bluetooth first (no more silent playback), the card keeps showing the phone's song when paused, and notification-only players show their real play/pause state."
+  "versionCode": 33,
+  "versionName": "2.0.0-beta.4",
+  "apk": "https://raw.githubusercontent.com/iambabarmanzoor/Drift/main/beta/DriftPlayer.apk",
+  "sha256": "22b2c7f439be587f43764a23db6b143f10fa2fabf3b96191c1dec3fc7c3049ce",
+  "notes": "Faster lists while downloading and reading tags, OneDrive search, long-press options on every video, Allow-access button if storage is off, video retries and tap-to-retry, plays counted after 30 seconds, safer saving when the car turns off, and smoother cover loading."
 }

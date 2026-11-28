@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Drift launcher. Copyright (c) 2026 Babar Manzoor. All rights reserved.
-# Builds Drift.apk with no Gradle. Needs: java, ecj.jar, android.jar (API 23+), dx.jar,
+# Drift Player. Copyright (c) 2026 Babar Manzoor. All rights reserved.
+# Builds DriftPlayer.apk with no Gradle. Needs: java, ecj.jar, android.jar (API 23+), dx.jar,
 # apksigner.jar + apksig.jar, python3 with Pillow.
 # Point SDKJ at the folder holding those jars.
 set -euo pipefail
@@ -36,6 +36,6 @@ fi
 export KS_PASS
 java -cp "$SDKJ/apksigner.jar:$SDKJ/apksig.jar" com.android.apksigner.ApkSignerTool sign \
   --ks "$KS" --ks-pass env:KS_PASS --ks-key-alias drift --min-sdk-version 23 \
-  --out "$OUT/Drift.apk" "$OUT/unsigned.apk"
-java -cp "$SDKJ/apksigner.jar:$SDKJ/apksig.jar" com.android.apksigner.ApkSignerTool verify "$OUT/Drift.apk"
-echo "Built $OUT/Drift.apk"
+  --out "$OUT/DriftPlayer.apk" "$OUT/unsigned.apk"
+java -cp "$SDKJ/apksigner.jar:$SDKJ/apksig.jar" com.android.apksigner.ApkSignerTool verify "$OUT/DriftPlayer.apk"
+echo "Built $OUT/DriftPlayer.apk"
