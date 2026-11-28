@@ -38,8 +38,9 @@ public class NowPlayingCard extends FrameLayout {
     private float vinylAngle;
     private long lastFrame;
     private Shader waveShader;
-    private String waveTheme;
+    private Theme waveTheme;
     private final RectF tmp = new RectF();
+    private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
     static final int B_SHUF = 0, B_PREV = 1, B_PLAY = 2, B_NEXT = 3, B_REP = 4, B_QUEUE = 5, B_LIKE = 6, B_SEEK = 7;
 
@@ -62,19 +63,23 @@ public class NowPlayingCard extends FrameLayout {
         for (int i = 0; i < 5; i++) btnX[i] = left + step * i;
     }
 
-    public void refresh() { invalidate(); }
+    /** Something changed (song, setting, theme): redraw, and re-read the settings the card uses. */
+    public void refresh() { vinylOn = getContext().getSharedPreferences("player", 0).getBoolean("vinyl", true); invalidate(); }
+
+    private boolean vinylOn = true;
 
     @Override protected void onDraw(Canvas c) {
         Theme t = Theme.t;
         PlayerService ps = PlayerService.get();
         Library.Song s = ps == null ? null : ps.current();
-        boolean playing = ps != null && ps.playingIntent();
+        boolean playing = ps != null && ps.uiPlayingIntent();
+        boolean reallyPlaying = ps != null && ps.uiPlaying(); // read once per frame, not once per waveform bar
         long now = SystemClock.uptimeMillis();
         float dt = lastFrame == 0 ? 0 : Math.min(100, now - lastFrame) / 1000f;
         lastFrame = now;
 
         // backdrop (gradient, glow, ribbons, border) is drawn once per theme into a bitmap
-        if (backdrop == null || !Theme.t.id.equals(backdropTheme)) { backdrop = makeBackdrop(); backdropTheme = Theme.t.id; }
+        if (backdrop == null || Theme.t != backdropTheme) { backdrop = makeBackdrop(); backdropTheme = Theme.t; }
         c.drawBitmap(backdrop, 0, 0, null);
 
         // pill: another app is speaking (ducked), or streaming from OneDrive
@@ -89,22 +94,23 @@ public class NowPlayingCard extends FrameLayout {
         }
 
         // queue button
-        if (down == B_QUEUE) { p.setColor(t.hover); c.drawRoundRect(new RectF(W - 62, 14, W - 14, 62), 12, 12, p); }
+        if (down == B_QUEUE) { p.setColor(t.hover); r.set(W - 62, 14, W - 14, 62); c.drawRoundRect(r, 12, 12, p); }
         Ico.draw(c, Ico.QUEUE, W - 38, 38, 24, t.text2);
 
         // cover
         Bitmap art = ps == null ? null : ps.art();
-        boolean vinyl = s != null && art == null && getContext().getSharedPreferences("player", 0).getBoolean("vinyl", true);
+        boolean vinyl = s != null && art == null && vinylOn;
         if (!vinyl) { // the square cover's shadow (a round record doesn't get one)
             p.setColor(0x55050310);
-            c.drawRoundRect(new RectF(cover.left + 6, cover.top + 16, cover.right - 6, cover.bottom + 20), 20, 20, p);
+            r.set(cover.left + 6, cover.top + 16, cover.right - 6, cover.bottom + 20);
+            c.drawRoundRect(r, 20, 20, p);
         }
         if (art != null) Art.drawCover(c, art, cover, 20);
         else if (vinyl) {
             if (playing) vinylAngle = (vinylAngle + dt * 60) % 360;
             c.save();
             c.rotate(vinylAngle, cover.centerX(), cover.centerY());
-            Art.drawVinyl(c, cover.centerX(), cover.centerY(), cover.width() / 2, 0);
+            c.drawBitmap(Art.vinyl((int) cover.width()), null, cover, bp); // drawn once, then only turned
             c.restore();
         } else Art.drawFallback(c, cover, 20);
 
@@ -124,18 +130,18 @@ public class NowPlayingCard extends FrameLayout {
 
         // like
         boolean liked = s != null && Store.get(getContext()).isLiked(s.path);
-        if (down == B_LIKE) { p.setColor(t.hover); c.drawRoundRect(new RectF(W - 78, 296, W - 22, 352), 12, 12, p); }
+        if (down == B_LIKE) { p.setColor(t.hover); r.set(W - 78, 296, W - 22, 352); c.drawRoundRect(r, 12, 12, p); }
         Ico.draw(c, liked ? Ico.HEART_F : Ico.HEART, W - 50, 324, 34, s == null ? t.disabled : liked ? t.accFg : t.text);
 
         // waveform: gently moving while music plays, still when paused
         float wl = 44, wr = W - 44, wy = 374 + 27, gap = (wr - wl) / (wave.length - 1);
-        if (waveShader == null || !t.id.equals(waveTheme)) { waveShader = new LinearGradient(0, 374, 0, 428, t.wave2, t.wave1, Shader.TileMode.CLAMP); waveTheme = t.id; }
+        if (waveShader == null || t != waveTheme) { waveShader = new LinearGradient(0, 374, 0, 428, t.wave2, t.wave1, Shader.TileMode.CLAMP); waveTheme = t; }
         p.setShader(waveShader);
         p.setAlpha(s == null ? 90 : 255);
         double ph = now / 1100.0 * Math.PI;
         float duckK = ps != null && ps.ducked() ? .45f : 1f;
         for (int i = 0; i < wave.length; i++) {
-            float k = playing && ps.isPlaying() ? (float) (0.78 + 0.22 * Math.sin(ph + i * 0.9)) : 0.78f;
+            float k = reallyPlaying ? (float) (0.78 + 0.22 * Math.sin(ph + i * 0.9)) : 0.78f;
             float h = Math.max(3, 54 * wave[i] * k * duckK);
             float x = wl + gap * i;
             tmp.set(x - 1.75f, wy - h / 2, x + 1.75f, wy + h / 2);
@@ -146,15 +152,17 @@ public class NowPlayingCard extends FrameLayout {
 
         // seek bar
         long dur = ps == null ? 0 : ps.duration();
-        long pos = dragging ? dragPos : ps == null ? 0 : ps.position();
+        long pos = dragging ? dragPos : ps == null ? 0 : ps.uiPosition();
         float sl = 24 + 8, sr = W - 24 - 8, sy = 440 + 20;
         float frac = dur > 0 ? Math.min(1f, pos / (float) dur) : 0;
         p.setColor(t.seekRest);
-        c.drawRoundRect(new RectF(sl, sy - 3.5f, sr, sy + 3.5f), 4, 4, p);
+        r.set(sl, sy - 3.5f, sr, sy + 3.5f);
+        c.drawRoundRect(r, 4, 4, p);
         if (s != null) {
             float fx = sl + (sr - sl) * frac;
             p.setShader(seekShader(t, sl, sr));
-            c.drawRoundRect(new RectF(sl, sy - 3.5f, Math.max(sl + 7, fx), sy + 3.5f), 4, 4, p);
+            r.set(sl, sy - 3.5f, Math.max(sl + 7, fx), sy + 3.5f);
+            c.drawRoundRect(r, 4, 4, p);
             p.setShader(null);
             p.setColor(0x59000000); c.drawCircle(fx, sy + 2, 12.5f, p);
             p.setColor(0xFFFFFFFF); c.drawCircle(fx, sy, 12, p);
@@ -195,36 +203,39 @@ public class NowPlayingCard extends FrameLayout {
             p.setColor((pc & 0x00FFFFFF) | 0x4D000000); c.drawCircle(px, btnY, 16, p);
             p.setColor(pc);
             float st = (now % 900) / 900f * 360;
-            c.drawArc(new RectF(px - 16, btnY - 16, px + 16, btnY + 16), st, 90, false, p);
+            r.set(px - 16, btnY - 16, px + 16, btnY + 16);
+            c.drawArc(r, st, 90, false, p);
             p.setStyle(Paint.Style.FILL);
         } else Ico.draw(c, playing ? Ico.PAUSE : Ico.PLAY, px, btnY, 38, pc);
 
-        if (playing || dragging || (ps != null && ps.loading())) postInvalidateDelayed(33); // about 30 frames a second
-        else if (ps != null && ps.isPlaying()) postInvalidateDelayed(500);
+        // 25 frames a second while something moves (record, waveform, spinner); nothing at all when paused
+        if (playing || dragging || (ps != null && ps.loading())) postInvalidateDelayed(40);
         else lastFrame = 0;
     }
 
     private Bitmap backdrop;
-    private String backdropTheme;
+    private Theme backdropTheme;
 
     // Gradients are made once per theme (and size), not on every frame: the card redraws about 30 times a second.
     private Shader seekFill, glowShader, playShader;
-    private String seekKey, playKey;
+    private Theme seekTheme, playTheme;
+    private float seekL, seekR, playX, playY;
     private Paint onePaint;
 
     private Shader seekShader(Theme t, float sl, float sr) {
-        String k = t.id + sl + "," + sr;
-        if (seekFill == null || !k.equals(seekKey)) { seekFill = new LinearGradient(sl, 0, sr, 0, t.wave1, t.accFill, Shader.TileMode.CLAMP); seekKey = k; }
+        if (seekFill == null || t != seekTheme || sl != seekL || sr != seekR) {
+            seekFill = new LinearGradient(sl, 0, sr, 0, t.wave1, t.accFill, Shader.TileMode.CLAMP);
+            seekTheme = t; seekL = sl; seekR = sr;
+        }
         return seekFill;
     }
 
     private void playShaders(Theme t, float px, float py, float rad) {
-        String k = t.id + px + "," + py;
-        if (playShader != null && k.equals(playKey)) return;
+        if (playShader != null && t == playTheme && px == playX && py == playY) return;
+        playTheme = t; playX = px; playY = py;
         int glow = Theme.MONO.equals(t.id) ? 0x70000000 : (t.playB & 0x00FFFFFF) | 0x66000000; // a soft glow: hard shadows aren't available on Android 8's renderer
         glowShader = new RadialGradient(px, py + 7, rad + 18, new int[] { glow, glow, 0 }, new float[] { 0f, 0.62f, 1f }, Shader.TileMode.CLAMP);
         playShader = new LinearGradient(px - rad, py - rad, px + rad, py + rad, t.playA, t.playB, Shader.TileMode.CLAMP);
-        playKey = k;
     }
 
     private Bitmap makeBackdrop() {
@@ -250,7 +261,7 @@ public class NowPlayingCard extends FrameLayout {
 
     private void drawBtn(Canvas c, int which, int icon, float size, int color, boolean dot) {
         float x = btnX[which];
-        if (down == which) { p.setColor(Theme.t.hover); c.drawRoundRect(new RectF(x - 30, btnY - 30, x + 30, btnY + 30), 12, 12, p); }
+        if (down == which) { p.setColor(Theme.t.hover); r.set(x - 30, btnY - 30, x + 30, btnY + 30); c.drawRoundRect(r, 12, 12, p); }
         Ico.draw(c, icon, x, btnY, size, color);
         if (dot) { p.setColor(Theme.t.accFg); c.drawCircle(x, btnY + 26, 2.5f, p); }
     }

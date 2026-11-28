@@ -230,8 +230,38 @@ public class PlayerService extends MediaBrowserService implements MediaPlayer.On
         return Math.max(0, pendingSeek);
     }
 
+    // ---- cheap reads for screens that redraw many times a second
+    // Each MediaPlayer query is a call into the system's media process; the screen asks ~30 times a second,
+    // so it gets a snapshot refreshed every 100 ms (any state change refreshes it at once).
+    private boolean uiPlaying;
+    private long uiPlayingAt, uiPos, uiPosAt;
+
+    /** isPlaying() for drawing: at most 100 ms old. */
+    public boolean uiPlaying() {
+        long now = SystemClock.uptimeMillis();
+        if (now - uiPlayingAt > 100) { uiPlaying = isPlaying(); uiPlayingAt = now; }
+        return uiPlaying;
+    }
+
+    /** position() for drawing: read from the player twice a second and counted forward in between. */
+    public long uiPosition() {
+        long now = SystemClock.uptimeMillis();
+        boolean pl = uiPlaying();
+        if (now - uiPosAt > 500 || !pl) { uiPos = position(); uiPosAt = now; return uiPos; }
+        return uiPos + (now - uiPosAt);
+    }
+
+    /** playingIntent() for drawing (see uiPlaying). */
+    public boolean uiPlayingIntent() { return uiPlaying() || (wantPlay && !prepared && hasSong()); }
+
+    private void freshUi() { uiPlayingAt = 0; uiPosAt = 0; }
+
+    private MediaPlayer durFor;
+    private long durMs;
+
     public long duration() {
-        if (mp != null && prepared) try { int d = mp.getDuration(); if (d > 0) return d; } catch (Throwable ignored) { }
+        if (mp != null && prepared && mp == durFor) return durMs; // the length doesn't change while a file plays
+        if (mp != null && prepared) try { int d = mp.getDuration(); if (d > 0) { durFor = mp; durMs = d; return d; } } catch (Throwable ignored) { }
         Library.Song s = current();
         return s == null ? 0 : s.durationMs;
     }
@@ -311,6 +341,7 @@ public class PlayerService extends MediaBrowserService implements MediaPlayer.On
         if (mp != null && prepared) { try { mp.seekTo((int) Math.max(0, ms)); } catch (Throwable ignored) { } }
         else pendingSeek = Math.max(0, ms);
         updateState();
+        uiPos = Math.max(0, ms); uiPosAt = SystemClock.uptimeMillis(); // the seek bar lands where it was dropped, no jump back
     }
 
     public void setShuffle(boolean on) {
@@ -741,15 +772,23 @@ public class PlayerService extends MediaBrowserService implements MediaPlayer.On
      * The media notification. While playing the service runs in the foreground so Android keeps the
      * music going; when paused the notification stays (with a Play button) but the service may be stopped.
      */
+    private String noteSig;
+
     private void goForeground(boolean playing) {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (!hasSong()) {
                 if (foreground) stopForeground(true);
                 foreground = false;
+                noteSig = null;
                 nm.cancel(42);
                 return;
             }
+            // rebuild the notification only when what it shows changes (each update is a round trip to the system)
+            Library.Song cs = current();
+            String sig = cs.path + "|" + cs.title + "|" + cs.byline() + "|" + playing + "|" + System.identityHashCode(art);
+            if (sig.equals(noteSig) && foreground == playing) return;
+            noteSig = sig;
             Notification n = buildNote(playing);
             if (playing) { startForeground(42, n); foreground = true; }
             else { if (foreground) stopForeground(false); foreground = false; nm.notify(42, n); }
@@ -757,6 +796,7 @@ public class PlayerService extends MediaBrowserService implements MediaPlayer.On
     }
 
     private void notifyState() {
+        freshUi();
         List<Listener> copy;
         synchronized (listeners) { copy = new ArrayList<>(listeners); }
         for (Listener l : copy) try { l.onPlayerState(); } catch (Throwable ignored) { }

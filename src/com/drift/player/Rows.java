@@ -115,6 +115,9 @@ public final class Rows {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t1, t2, du, badge;
         private Item it;
         private boolean pressed, morePressed, dlPressed;
+        private Shader curShader;
+        private Theme curTheme;
+        private float curW;
         SongRow(Context c, Host h) {
             super(c);
             host = h;
@@ -134,7 +137,8 @@ public final class Rows {
             boolean cur = s != null && s.path.hashCode() == host.currentSongHash();
             RectF r = new RectF(0, 0, w, h);
             if (cur) {
-                p.setShader(new LinearGradient(0, 0, w, 0, t.curA, t.curB, Shader.TileMode.CLAMP));
+                if (curShader == null || curTheme != t || curW != w) { curShader = new LinearGradient(0, 0, w, 0, t.curA, t.curB, Shader.TileMode.CLAMP); curTheme = t; curW = w; }
+                p.setShader(curShader);
                 c.drawRoundRect(r, 12, 12, p);
                 p.setShader(null);
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(t.accBorder);
@@ -143,7 +147,12 @@ public final class Rows {
             } else { p.setColor(pressed ? t.hover : t.rowBg); c.drawRoundRect(r, 12, 12, p); }
             thumb(getContext(), c, s, new RectF(16, 10, 74, 68), 8, this);
             float x = 90;
-            if (cur) { drawEq(c, x, 39, host.playing(), t.text); x += 21 + 16; if (host.playing()) postInvalidateDelayed(60); }
+            if (cur) {
+                boolean pl = host.playing();
+                drawEq(c, x, 39, pl, t.text);
+                x += 21 + 16;
+                if (pl) postInvalidateDelayed(80); // the equaliser bars: about 12 frames a second is enough
+            }
             boolean dl = "dl".equals(it.key);
             float shift = dl ? 52 : 0;
             float right = w - 6 - 52 - 12 - 52 - shift;

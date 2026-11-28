@@ -9,7 +9,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.media.MediaMetadataRetriever;
@@ -99,23 +98,52 @@ public final class Art {
     // ------------------------------------------------------------ drawing
 
     private static final Paint FP = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Path CLIP = new Path();
+    private static final Paint BP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private static final android.graphics.Matrix M = new android.graphics.Matrix();
 
-    /** The Drift fallback cover (gradient with fine stripes), clipped to a rounded rect. */
+    /**
+     * The fallback cover is drawn once per size and theme into a bitmap and then just copied to the screen.
+     * Live rounded clipping (clipPath) on a row that redraws many times a second flickers on some GPUs.
+     */
+    private static final android.util.LongSparseArray<Bitmap> FALLBACKS = new android.util.LongSparseArray<>();
+    private static Theme fallbackTheme;
+
+    /** The Drift fallback cover (gradient with fine stripes) with rounded corners. */
     public static void drawFallback(Canvas c, RectF r, float radius) {
+        int w = Math.max(1, Math.round(r.width())), h = Math.max(1, Math.round(r.height()));
+        if (fallbackTheme != Theme.t) { FALLBACKS.clear(); fallbackTheme = Theme.t; }
+        long key = (long) w << 32 | (long) h << 12 | Math.round(radius); // no strings built while drawing
+        Bitmap b = FALLBACKS.get(key);
+        if (b == null) { b = makeFallback(w, h, radius); FALLBACKS.put(key, b); }
+        c.drawBitmap(b, null, r, BP);
+    }
+
+    private static Bitmap makeFallback(int w, int h, float radius) {
         Theme t = Theme.t;
-        c.save();
-        CLIP.reset();
-        CLIP.addRoundRect(r, radius, radius, Path.Direction.CW);
-        c.clipPath(CLIP);
-        FP.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom, new int[] { t.selA, t.curB, t.rowBg },
-                new float[] { 0f, .56f, 1f }, Shader.TileMode.CLAMP));
-        c.drawRect(r, FP);
-        FP.setShader(null);
-        FP.setColor(0x3DE8D4FF);
-        float step = r.height() / 11f;
-        for (float y = r.bottom - step * .9f; y > r.top; y -= step) c.drawRect(r.left, y, r.right, y + step * .18f, FP);
-        c.restore();
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b); // software canvas: drawing happens once, off the hot path
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(0, 0, w, h, new int[] { t.selA, t.curB, t.rowBg }, new float[] { 0f, .56f, 1f }, Shader.TileMode.CLAMP));
+        c.drawRoundRect(new RectF(0, 0, w, h), radius, radius, p);
+        p.setShader(null);
+        p.setColor(0x3DE8D4FF);
+        p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)); // stripes stay inside the rounded shape
+        float step = h / 11f;
+        for (float y = h - step * .9f; y > 0; y -= step) c.drawRect(0, y, w, y + step * .18f, p);
+        return b;
+    }
+
+    private static Bitmap vinylBmp;
+    private static Theme vinylTheme;
+
+    /** The record as a bitmap, drawn once per size and theme; the card only rotates it (cheap on any GPU). */
+    public static Bitmap vinyl(int size) {
+        if (vinylBmp == null || vinylTheme != Theme.t || vinylBmp.getWidth() != size) {
+            Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            drawVinyl(new Canvas(b), size / 2f, size / 2f, size / 2f, 0);
+            vinylBmp = b; vinylTheme = Theme.t;
+        }
+        return vinylBmp;
     }
 
     /** A vinyl record (grooves, sheen, accent label) centred at cx, cy. */
@@ -145,19 +173,16 @@ public final class Art {
         c.drawCircle(cx, cy, rad * .05f, FP);
     }
 
-    /** Draw a bitmap cropped to fill r (cover fit) with rounded corners. */
+    /** Draw a bitmap cropped to fill r (cover fit) with rounded corners, without clipping the canvas. */
     public static void drawCover(Canvas c, Bitmap b, RectF r, float radius) {
-        c.save();
-        CLIP.reset();
-        CLIP.addRoundRect(r, radius, radius, Path.Direction.CW);
-        c.clipPath(CLIP);
         float bw = b.getWidth(), bh = b.getHeight(), s = Math.max(r.width() / bw, r.height() / bh);
-        float w = bw * s, h = bh * s;
-        RectF dst = new RectF(r.centerX() - w / 2, r.centerY() - h / 2, r.centerX() + w / 2, r.centerY() + h / 2);
-        FP.setShader(null);
-        FP.setFilterBitmap(true);
-        c.drawBitmap(b, null, dst, FP);
-        c.restore();
+        M.setScale(s, s);
+        M.postTranslate(r.centerX() - bw * s / 2, r.centerY() - bh * s / 2);
+        android.graphics.BitmapShader sh = new android.graphics.BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        sh.setLocalMatrix(M);
+        BP.setShader(sh);
+        c.drawRoundRect(r, radius, radius, BP);
+        BP.setShader(null);
     }
 
     /** Decode an image file scaled to about max px. */

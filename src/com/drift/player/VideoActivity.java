@@ -78,6 +78,7 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
                 post(new Runnable() { @Override public void run() { sizeSurface(); } });
             }
         };
+        getWindow().setBackgroundDrawable(null); // the black root is the only full-screen background
         root.setBackgroundColor(0xFF000000);
         surface = new TextureView(this);
         surface.setSurfaceTextureListener(this);
@@ -281,9 +282,9 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
         if (p != mp) return;
         Store.get(this).setVideoPosition(path, 0, 1);
         if (repeat == 1) { doSeek(0); resumeAfterSeek = true; return; } // loop this video
-        int i = seq.indexOf(path);
-        if (i >= 0 && i < seq.size() - 1) playOther(seq.get(i + 1));
-        else if (repeat == 2 && !seq.isEmpty()) playOther(seq.get(0));
+        String n = nextPath();
+        if (n != null) playOther(n);
+        else if (repeat == 2) { doSeek(0); resumeAfterSeek = true; } // Repeat: All with a single video
         else { showControls(); controls.invalidate(); }
     }
 
@@ -306,6 +307,20 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
         showControls();
         controls.invalidate();
         return true;
+    }
+
+    /** The video after this one: the next in the list, or the first again with Repeat: All. */
+    private String nextPath() {
+        int i = seq.indexOf(path);
+        if (i >= 0 && i < seq.size() - 1) return seq.get(i + 1);
+        return repeat == 2 && seq.size() > 1 ? seq.get(0) : null;
+    }
+
+    /** Like music: more than 3 seconds in, start this video again; otherwise go to the one before. */
+    private void previous() {
+        int i = seq.indexOf(path);
+        if (pos() > 3000 || seq.size() < 2 || (i <= 0 && repeat != 2)) { seek(0); showControls(); return; }
+        playOther(seq.get(i > 0 ? i - 1 : seq.size() - 1));
     }
 
     private void playOther(String next) {
@@ -399,15 +414,21 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
         showControls();
     }
 
+    private String shownLine;
+
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
+            // touch the views only when something changed: setText and visibility changes re-measure the screen
             String line = subs != null && subsOn ? subs.at(pos()) : null;
-            if (line == null) subsView.setVisibility(View.GONE);
-            else { subsView.setText(line); subsView.setVisibility(View.VISIBLE); }
+            if (line == null) { if (subsView.getVisibility() != View.GONE) subsView.setVisibility(View.GONE); shownLine = null; }
+            else {
+                if (!line.equals(shownLine)) { subsView.setText(line); shownLine = line; }
+                if (subsView.getVisibility() != View.VISIBLE) subsView.setVisibility(View.VISIBLE);
+            }
             FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) subsView.getLayoutParams();
             int want = controls.shown ? 180 : 60;
             if (sl.bottomMargin != want) { sl.bottomMargin = want; subsView.setLayoutParams(sl); }
-            controls.invalidate();
+            if (controls.shown || controls.drag != null) controls.invalidate(); // the clock and seek bar; nothing to redraw when hidden
             main.postDelayed(this, 250);
         }
     };
@@ -427,6 +448,9 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
         boolean shown = true;
         String error;
         long lockHintAt;
+        // made once: this view redraws several times a second while the controls show
+        private Shader topShade, bottomShade, barShade, playShade;
+        private final Paint ten, errPaint;
         String drag; // "seek", "vol", "bright", "bar"
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), title, sub, times, pill, big, small;
         private float downX, downY, base;
@@ -448,14 +472,16 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
             pill = Ui.paint(c, 16, 600, 0xFFFFFFFF);
             big = Ui.paint(c, 30, 700, 0xFFFFFFFF); big.setTextAlign(Paint.Align.CENTER); big.setFontFeatureSettings("tnum");
             small = Ui.paint(c, 16, 400, 0xC0FFFFFF); small.setTextAlign(Paint.Align.CENTER); small.setFontFeatureSettings("tnum");
+            ten = Ui.paint(c, 10, 700, 0xFFFFFFFF); ten.setTextAlign(Paint.Align.CENTER);
+            errPaint = Ui.paint(c, 22, 600, 0xFFFFFFFF); errPaint.setTextAlign(Paint.Align.CENTER);
         }
 
         // geometry (design px)
         final RectF back = new RectF(28, 24, 84, 76), lock = new RectF(1196, 24, 1252, 76);
         final float barL = 36, barR = 1244, barY = 594;
         final float rowY = 654;
-        RectF subsPill, repeatPill, audioPill, fitPill, nextPill;
-        final float rwX = 558, playX = 640, ffX = 722;
+        RectF subsPill, repeatPill, audioPill, fitPill;
+        final float prevX = 470, rwX = 558, playX = 640, ffX = 722, nextX = 810;
 
         @Override protected void onDraw(Canvas c) {
             Theme t = Theme.t;
@@ -508,14 +534,14 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
                 postInvalidateOnAnimation();
             }
             if (error != null) {
-                Paint e = Ui.paint(getContext(), 22, 600, 0xFFFFFFFF); e.setTextAlign(Paint.Align.CENTER);
-                c.drawText(error, 640, 360, e);
+                c.drawText(error, 640, 360, errPaint);
                 c.drawText("Tap to try again", 640, 396, small);
             }
             if (!shown && drag == null) return;
 
             // top bar
-            p.setShader(new LinearGradient(0, 0, 0, 130, 0xB8000000, 0, Shader.TileMode.CLAMP));
+            if (topShade == null) topShade = new LinearGradient(0, 0, 0, 130, 0xB8000000, 0, Shader.TileMode.CLAMP);
+            p.setShader(topShade);
             c.drawRect(0, 0, 1280, 130, p);
             p.setShader(null);
             drawIconBtn(c, back, Ico.BACK, 0xFFFFFFFF);
@@ -526,13 +552,15 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
             drawIconBtn(c, lock, Ico.LOCK, 0xFFFFFFFF);
 
             // bottom
-            p.setShader(new LinearGradient(0, 520, 0, 720, 0, 0xD1000000, Shader.TileMode.CLAMP));
+            if (bottomShade == null) bottomShade = new LinearGradient(0, 520, 0, 720, 0, 0xD1000000, Shader.TileMode.CLAMP);
+            p.setShader(bottomShade);
             c.drawRect(0, 520, 1280, 720, p);
             p.setShader(null);
             long d = dur(), ps = drag != null && (drag.equals("seek") || drag.equals("bar")) ? dragTo : pos();
             float f = d > 0 ? Math.min(1, ps / (float) d) : 0;
             p.setColor(0x40FFFFFF); c.drawRoundRect(new RectF(barL, barY - 3.5f, barR, barY + 3.5f), 4, 4, p);
-            p.setShader(new LinearGradient(barL, 0, barR, 0, t.wave1, t.accFill, Shader.TileMode.CLAMP));
+            if (barShade == null) barShade = new LinearGradient(barL, 0, barR, 0, t.wave1, t.accFill, Shader.TileMode.CLAMP);
+            p.setShader(barShade);
             float fx = barL + (barR - barL) * f;
             c.drawRoundRect(new RectF(barL, barY - 3.5f, Math.max(barL + 7, fx), barY + 3.5f), 4, 4, p);
             p.setShader(null);
@@ -546,17 +574,17 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
             x = subsPill.right + 12;
             repeatPill = drawPill(c, x, REPEAT_LABEL[repeat], Ico.REPEAT, repeat != 0);
 
-            int i = seq.indexOf(path);
-            nextPill = i >= 0 && i < seq.size() - 1 ? drawPillRight(c, 1252, "Next", Ico.NEXT) : null;
-            fitPill = drawPillRight(c, nextPill == null ? 1252 : nextPill.left - 12, fill ? "Fill" : "Fit", Ico.FIT);
+            fitPill = drawPillRight(c, 1252, fill ? "Fill" : "Fit", Ico.FIT);
             audioPill = audioTracks.size() > 1 ? drawPillRight(c, fitPill.left - 12, "Audio " + (audioTrackPos + 1) + "/" + audioTracks.size(), Ico.VOL) : null;
 
+            Ico.draw(c, Ico.PREV, prevX, rowY, 32, 0xFFFFFFFF); // previous is always useful: it restarts the current video
+            Ico.draw(c, Ico.NEXT, nextX, rowY, 32, nextPath() != null ? 0xFFFFFFFF : 0x59FFFFFF);
             Ico.draw(c, Ico.RW, rwX, rowY, 34, 0xFFFFFFFF);
-            Paint ten = Ui.paint(getContext(), 10, 700, 0xFFFFFFFF); ten.setTextAlign(Paint.Align.CENTER);
             c.drawText("10", rwX, rowY + 5, ten);
             Ico.draw(c, Ico.FF, ffX, rowY, 34, 0xFFFFFFFF);
             c.drawText("10", ffX, rowY + 5, ten);
-            p.setShader(new LinearGradient(playX - 41, rowY - 41, playX + 41, rowY + 41, t.playA, t.playB, Shader.TileMode.CLAMP));
+            if (playShade == null) playShade = new LinearGradient(playX - 41, rowY - 41, playX + 41, rowY + 41, t.playA, t.playB, Shader.TileMode.CLAMP);
+            p.setShader(playShade);
             c.drawCircle(playX, rowY, 41, p);
             p.setShader(null);
             if (!prepared && error == null) {
@@ -666,7 +694,8 @@ public class VideoActivity extends Activity implements TextureView.SurfaceTextur
                 }
                 if (in(audioPill, x, y)) { nextAudio(); showControls(); return true; }
                 if (in(fitPill, x, y)) { fill = !fill; sizeSurface(); showControls(); return true; }
-                if (in(nextPill, x, y)) { int i = seq.indexOf(path); if (i >= 0 && i < seq.size() - 1) playOther(seq.get(i + 1)); return true; }
+                if (Math.abs(x - prevX) < 36) { previous(); return true; }
+                if (Math.abs(x - nextX) < 36) { String n = nextPath(); if (n != null) playOther(n); else showControls(); return true; }
             }
             return false;
         }

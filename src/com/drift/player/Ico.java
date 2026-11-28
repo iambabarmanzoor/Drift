@@ -5,7 +5,6 @@
 package com.drift.player;
 
 import android.graphics.Canvas;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 
@@ -69,8 +68,8 @@ public final class Ico {
 
     private static final HashMap<Integer, Path> CACHE = new HashMap<>();
     private static final Paint P = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Matrix M = new Matrix();
-    private static final Path TMP = new Path();
+    private static final Path QUEUE_TRI = new Path();
+    static { QUEUE_TRI.moveTo(16, 14.5f); QUEUE_TRI.lineTo(16, 20.5f); QUEUE_TRI.lineTo(21, 17.5f); QUEUE_TRI.close(); }
 
     private static Path path(int id) {
         Path p = CACHE.get(id);
@@ -82,27 +81,26 @@ public final class Ico {
 
     /** Draw icon id centred at (cx, cy) at size px (the 24-unit box scaled to px). */
     public static void draw(Canvas c, int id, float cx, float cy, float px, int color) {
+        // Scale the canvas, not the path: the same Path object is drawn every time, so the GPU renderer
+        // keeps its rasterised copy instead of rebuilding the shape on every frame.
         float k = px / 24f;
-        M.setScale(k, k);
-        M.postTranslate(cx - px / 2f, cy - px / 2f);
-        TMP.reset();
-        path(id).transform(M, TMP);
+        c.save();
+        c.translate(cx - px / 2f, cy - px / 2f);
+        c.scale(k, k);
         P.setColor(color);
         if (FILL[id]) {
             P.setStyle(Paint.Style.FILL);
         } else {
             P.setStyle(Paint.Style.STROKE);
-            P.setStrokeWidth(2f * k);
+            P.setStrokeWidth(2f);
             P.setStrokeCap(Paint.Cap.ROUND);
             P.setStrokeJoin(Paint.Join.ROUND);
         }
-        c.drawPath(TMP, P);
+        c.drawPath(path(id), P);
         if (id == QUEUE) { // the small play triangle inside the queue icon is solid
             P.setStyle(Paint.Style.FILL);
-            Path tri = new Path();
-            tri.moveTo(16, 14.5f); tri.lineTo(16, 20.5f); tri.lineTo(21, 17.5f); tri.close();
-            tri.transform(M);
-            c.drawPath(tri, P);
+            c.drawPath(QUEUE_TRI, P);
         }
+        c.restore();
     }
 }

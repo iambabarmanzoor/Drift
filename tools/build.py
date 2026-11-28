@@ -32,7 +32,7 @@ def A(name, typ, val):  # android-namespaced attribute
 def P(name, typ, val):  # attribute without namespace
     return (None, name, typ, val)
 
-MANIFEST = ("manifest", [P("package", T_STR, PKG), A("versionCode", T_DEC, 33), A("versionName", T_STR, "2.0.0-beta.4")], [
+MANIFEST = ("manifest", [P("package", T_STR, PKG), A("versionCode", T_DEC, 34), A("versionName", T_STR, "2.0.0-beta.5")], [
     ("uses-sdk", [A("minSdkVersion", T_DEC, 23), A("targetSdkVersion", T_DEC, 25)], []),
     ("uses-permission", [A("name", T_STR, "android.permission.READ_EXTERNAL_STORAGE")], []),
     ("uses-permission", [A("name", T_STR, "android.permission.INTERNET")], []),

@@ -192,8 +192,9 @@ public class MainActivity extends Activity implements Rows.Host, Library.Listene
         stage = new ArrowFrame(this);
         root.addView(stage, new FrameLayout.LayoutParams(1280, 720));
         setContentView(root);
+        // one full-screen background only: the root's (the window's own and the stage's would be painted underneath for nothing)
+        getWindow().setBackgroundDrawable(null);
         root.setBackgroundColor(Theme.t.canvas);
-        stage.setBackgroundColor(Theme.t.canvas);
 
         rail = new RailView(this, this);
         add(stage, rail, 0, 0, 118, 720);
@@ -1237,7 +1238,7 @@ public class MainActivity extends Activity implements Rows.Host, Library.Listene
         return s == null ? 0 : s.path.hashCode();
     }
 
-    @Override public boolean playing() { PlayerService ps = PlayerService.get(); return ps != null && ps.isPlaying(); }
+    @Override public boolean playing() { PlayerService ps = PlayerService.get(); return ps != null && ps.uiPlaying(); }
 
     // ------------------------------------------------------------ menus, dialogs, queue
 
@@ -1526,7 +1527,7 @@ public class MainActivity extends Activity implements Rows.Host, Library.Listene
             Rows.thumb(getContext(), c, s, new RectF(10, y0 + 9, 56, y0 + 55), 8, this);
             t1.setColor(t.text); Ui.drawEllipsized(c, s.title, 70, y0 + 28, getWidth() - 120, t1);
             t2.setColor(t.text2); Ui.drawEllipsized(c, s.artist, 70, y0 + 50, getWidth() - 120, t2);
-            if (cur) Rows.drawEq(c, getWidth() - 40, y0 + 32, PlayerService.get() != null && PlayerService.get().isPlaying(), t.text);
+            if (cur) Rows.drawEq(c, getWidth() - 40, y0 + 32, PlayerService.get() != null && PlayerService.get().uiPlaying(), t.text);
         }
     }
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 33,
-  "versionName": "2.0.0-beta.4",
+  "versionCode": 34,
+  "versionName": "2.0.0-beta.5",
   "apk": "https://raw.githubusercontent.com/iambabarmanzoor/Drift/main/beta/DriftPlayer.apk",
-  "sha256": "22b2c7f439be587f43764a23db6b143f10fa2fabf3b96191c1dec3fc7c3049ce",
-  "notes": "Faster lists while downloading and reading tags, OneDrive search, long-press options on every video, Allow-access button if storage is off, video retries and tap-to-retry, plays counted after 30 seconds, safer saving when the car turns off, and smoother cover loading."
+  "sha256": "7b487270e13e87a271a9c335deff6c7028da9da07bb1e9db9c9d017d8f694ecc",
+  "notes": "Fixes the flickering song thumbnail, adds Previous and Next to the video player, and makes the player much lighter on the unit: fewer redraws, cached icons and covers, and fewer calls to the media system."
 }
